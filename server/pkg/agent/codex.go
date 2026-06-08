@@ -890,6 +890,7 @@ func (c *codexClient) startOrResumeThread(ctx context.Context, opts ExecOptions,
 		resumeResult, err := c.request(ctx, "thread/resume", resumeParams)
 		if err == nil {
 			if threadID := extractThreadID(resumeResult); threadID != "" {
+				c.trySetThreadName(ctx, threadID, opts.ThreadName, logger)
 				return threadID, true, nil
 			}
 			logger.Warn("codex thread/resume returned no thread ID; falling back to thread/start", "prior_thread_id", priorThreadID)
@@ -922,7 +923,27 @@ func (c *codexClient) startOrResumeThread(ctx context.Context, opts ExecOptions,
 	if threadID == "" {
 		return "", false, fmt.Errorf("codex thread/start returned no thread ID")
 	}
+	c.trySetThreadName(ctx, threadID, opts.ThreadName, logger)
 	return threadID, false, nil
+}
+
+func (c *codexClient) trySetThreadName(ctx context.Context, threadID, name string, logger *slog.Logger) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	if err := c.setThreadName(ctx, threadID, name); err != nil {
+		logger.Warn("codex thread/name/set failed; continuing without provider-native thread title",
+			"thread_id", threadID, "error", err)
+	}
+}
+
+func (c *codexClient) setThreadName(ctx context.Context, threadID, name string) error {
+	_, err := c.request(ctx, "thread/name/set", map[string]any{
+		"threadId": threadID,
+		"name":     name,
+	})
+	return err
 }
 
 // applyCodexReasoningEffort writes the per-agent thinking_level into a
